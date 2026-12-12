@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.1 - 2026-12-12
+
+Skill Crafting and UI/UX Design now check their work in the skill instructions. A session-wide Stop hook could end up checking unrelated tasks. GitHub Navigator can run inline on clients without subagents.
+
+The Context7 script uses the current search and documentation endpoints and keeps the API key on the initial request. The skill checks now catch an oversized compatibility field as well.
+
 ## 1.8.0 - 2026-12-12
 
 The Maven skill now checks transitive findings against the versions your build selected. It can compare two local dependency trees without an MCP server and flags missing evidence when a scan is incomplete. For private projects, it keeps coordinates local until the server’s outbound policy is confirmed.
