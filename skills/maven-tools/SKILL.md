@@ -1,154 +1,65 @@
 ---
 name: maven-tools
-description: "JVM dependency intelligence via Maven Tools MCP server. Use when the user asks about Maven or Gradle dependencies, safe upgrades, CVEs, license risks, release history, or project dependency health. Use when reviewing `pom.xml`, `build.gradle`, `build.gradle.kts`, or Maven coordinates. Use when the user says 'check my dependencies', 'should I upgrade X', 'what can I safely bump', or 'is this version safe'. Use even when the user just pastes a `groupId:artifactId` coordinate without a verb."
+description: "Review JVM dependencies and upgrade impact. Use when the user asks about Maven or Gradle versions, transitive CVEs, license risks, release history or dependency health, pastes even a bare groupId:artifactId coordinate, or wants a review of pom.xml, build.gradle or build.gradle.kts. Examples include 'check my dependencies', 'is this version safe?', 'should I upgrade X?' and 'what changed in the dependency tree?'"
 allowed-tools: mcp__maven-tools__* mcp__context7__* WebSearch WebFetch
 license: MIT
-compatibility: "Requires the Maven Tools MCP server (arvindand/maven-tools-mcp) 3.2.0 or later and network access."
+compatibility: "Local review works with supplied build files and dependency trees. Live lookups use Maven Tools MCP 3.2+. Transitive scans require the scan_transitive_vulnerabilities tool introduced in 3.3."
 ---
 
 # Maven Tools
 
-Use this skill to ground JVM dependency decisions in live Maven Central data.
+Start with the question. A POM tells you what the project declares. A dependency tree tells you what the build selected for a particular module and scope. Use the latter to verify an upgrade or a reported transitive vulnerability.
 
-This is an execution skill. Use Maven Tools MCP first for dependency facts, then do the reasoning in-model. Assume Maven Tools MCP is already configured; only discuss setup if the tools are unavailable.
+## Before sending data
 
-## When to Use
+- Keep credentials, private coordinates, internal URLs and raw private POMs out of public services, including searches and documentation queries. Use a trusted internal server only when its outbound policy covers the data.
+- For private builds, confirm that the deployed server (3.4+) enforces `MAVEN_REPOSITORY_ONLY=true` with an approved internal `MAVEN_CENTRAL_REPOSITORY_BASE_URL`. An older server may ignore this setting. A mirror URL alone doesn't disable OSV or deps.dev. Treat checks disabled by policy as unassessed.
+- If the policy is unclear, stay local. Read the build files and any supplied dependency reports. State which versions, advisories or licenses you couldn't verify. Never retry a blocked lookup through a public fallback.
+- Check which MCP tools and parameters the client exposes. Use only those available. A missing tool or a failed call leaves that part of the review open.
 
-Activate when the user asks about:
+## Choose a lookup
 
-- Java, Kotlin, Scala, or JVM dependencies
-- Maven, Gradle, `pom.xml`, `build.gradle`, or `build.gradle.kts`
-- latest versions, upgrades, CVEs, licenses, dependency age, or release history
-- whether a dependency is safe, current, stale, or worth upgrading
+Use the narrowest available tool for the job. The scan options below apply when public queries are allowed.
 
-## Core Boundary
+| Question | Tool | Input |
+| --- | --- | --- |
+| Latest version | `get_latest_version` | `groupId:artifactId`, `stabilityFilter: PREFER_STABLE` |
+| Does this version exist? | `check_version_exists` | `dependency: groupId:artifactId` and separate `version` |
+| Candidate list without versions | `check_multiple_dependencies` | `stabilityFilter: PREFER_STABLE` |
+| Upgrade an existing dependency | `compare_dependency_versions` | `currentDependencies: groupId:artifactId:version`, `includeSecurityScan: true`, `stabilityFilter: STABLE_ONLY` |
+| Which declaration controls a version? | `analyze_pom_dependencies` | Raw POM |
+| What can I bump in this POM? | `recommend_pom_upgrades` | Raw POM, `mode: MINOR_PATCH` |
+| Which transitives may have advisories? | `scan_transitive_vulnerabilities` (3.3+) | Versioned direct dependencies |
+| Dependency age | `analyze_dependency_age` | Project's age threshold |
+| Maintenance and release history | `analyze_release_patterns` | `monthsToAnalyze: 24` |
+| Broad project audit | `analyze_project_health` | `includeSecurityScan: true`, `includeLicenseScan: true`, `stabilityFilter: PREFER_STABLE` |
 
-Use Maven Tools MCP for version, security, license, freshness, and release-pattern facts from Maven Central.
+For an audit, check the version actually scanned against the one requested. Older servers may analyze the latest release instead. If you can't verify the scanned version, leave the requested version's status unknown. For a single upgrade, surface any available stable same-major fallback alongside any major upgrade. Check the target against advisories and migration notes before recommending it. A patch label alone says little about compatibility.
 
-- Do the reasoning in-model: recommend next steps, call out risk, and separate safe-now actions from manual-review items.
-- Normalize dependency inputs to `groupId:artifactId` or `groupId:artifactId:version` as needed.
-- For recommendation questions, evaluate concrete candidates with Maven Tools first, then add documentation context before making a strong call.
-- Do not use Maven metadata alone to decide library popularity, framework fit, migration effort, or performance tradeoffs.
+## Review a POM upgrade
 
-## Tool Selection
+For an upgrade plan, call `recommend_pom_upgrades` once for the POM. Both POM tools resolve parents, managed versions and imported BOMs. Supply `sideloadedPoms` for unpublished parents or siblings if permitted. Inspect warnings about unresolved parents, profiles and skipped coordinates.
 
-Choose the narrowest tool that matches the request:
+- Separate `deterministicActions[]` from `needsAttention[]`. The latter includes major changes, conflicting BOMs, explicit overrides, property pins, relocations and unresolved vulnerabilities. Keep these for review.
+- For authorized edits, verify the current version and owner in the XML. `explicit_bump` edits a dependency, `bom_bump` its controlling parent or BOM, and `managed_decl_bump` an owned management entry. `plugin_dep_bump` changes a dependency inside the named plugin. `plugin_bump` (3.3+) changes the plugin itself.
+- Follow `editTarget`, `propertyName`, `declaredIn` and the owner coordinates when present. Check all uses of a shared property. Stop on stale or ambiguous targets.
+- On 3.3+, `incomplete: true` means some version lookups failed. An empty action list can still leave work outstanding. Report `securitySummary.unknown` separately. If the security summary is missing, report that coverage as unknown. Check `security.targetStatus` when present before describing an edit as a fix.
 
-| Intent | Tool | Default Parameters |
-|--------|------|--------------------|
-| latest version lookup | `get_latest_version` | `stabilityFilter: PREFER_STABLE` |
-| check exact version | `check_version_exists` | none |
-| bulk candidate check (no current versions) | `check_multiple_dependencies` | `stabilityFilter: PREFER_STABLE` |
-| upgrade analysis (single coordinate, with current version) | `compare_dependency_versions` | `includeSecurityScan: true`, `stabilityFilter: STABLE_ONLY` |
-| whole-POM upgrade plan (raw `pom.xml`) | `recommend_pom_upgrades` | `mode: MINOR_PATCH` |
-| resolve effective POM versions (raw `pom.xml`) | `analyze_pom_dependencies` | none |
-| age/freshness | `analyze_dependency_age` | use project-appropriate threshold |
-| maintenance signal / release history | `analyze_release_patterns` | `monthsToAnalyze: 24` |
-| full project audit | `analyze_project_health` | `includeSecurityScan: true`, `includeLicenseScan: true`, `stabilityFilter: PREFER_STABLE` |
+## Check a transitive finding
 
-Default to `analyze_project_health` when the user says "check my dependencies" or pastes a project dependency set.
+1. If available and permitted, call `scan_transitive_vulnerabilities`. Pass up to 100 direct `groupId:artifactId:version` entries as a comma- or newline-separated `dependencies` string. Set `includeDirect: false` for transitives only.
+2. Use `findings[].introducedBy[].path` as a lead. deps.dev resolves each root independently. A BOM, exclusion or competing root can change what the project selects. Report `unresolvedRoots[]`, `summary.unknownCount` and graph warnings even if there are no findings.
+3. Check the exact artifact, version, path and scope against the project's Maven tree or Gradle dependency report. On 3.2 or without the scanner, start here and check advisories for the selected versions where possible. A direct dependency scan alone doesn't cover the tree.
+4. If the build selected a different version, assess that version separately. If evidence is missing, leave the finding unconfirmed. Even a confirmed version match doesn't establish exploitability.
 
-When the user provides raw `pom.xml` content, prefer the POM-aware tools: `analyze_pom_dependencies` resolves and classifies effective versions (`EXPLICIT` / `MANAGED` / `EXPLICIT_OVERRIDE`) and surfaces multi-BOM conflicts; `recommend_pom_upgrades` returns an actionable upgrade plan. Both walk the parent chain, apply `<dependencyManagement>`, and resolve `<scope>import</scope>` BOMs; pass `sideloadedPoms` for monorepo siblings or unreleased parents.
+## Compare a change locally
 
-Use `check_multiple_dependencies` for candidate sets without current versions. Use `compare_dependency_versions` for single-coordinate upgrade decisions. Use `analyze_project_health` for broad audits, not every single dependency question.
+Prefer existing before and after Maven `dependency:tree` JSON from trusted builds. Match the module, profiles, scopes, filters, JDK and Maven settings. Keep build plugins separate from application dependencies. Avoid running an untrusted build to produce a report.
 
-## Workflow
+If the [Maven Tools companion agent](https://github.com/arvindand/maven-tools-mcp/tree/main/agents/copilot-maven-tools-agent) from Maven Tools 3.4+ provides `maven-impact`, run `maven-impact before.json after.json` locally. Add `--watch org.apache.tomcat.embed:tomcat-embed-core`, for example, to see whether a pinned version stayed the same or the artifact was absent. Without the CLI, compare the two trees directly by group, artifact, type and classifier. Neither comparison requires an MCP server.
 
-1. Extract dependencies from user input or the build file
-2. Pick the narrowest tool that answers the request
-3. Report the result in decision-oriented language:
-   - what is current
-   - what changed
-   - what is safe to do now
-   - what needs manual review
+Show the selected versions and dependency paths that changed. Explain which edit caused a change only when the evidence supports it. If trees are incomplete or captured under different conditions, identify the gap before drawing conclusions about removals or fixes.
 
-### Whole-POM upgrades and bot-like maintenance
+## Follow up
 
-When the user hands you a raw `pom.xml` and wants to know what to upgrade ("what can I safely bump?", scheduled maintenance, dependency-bot replacement), lead with `recommend_pom_upgrades`:
-
-- `mode: MINOR_PATCH` (default) keeps major upgrades out of the safe path
-- apply `deterministicActions[]` directly — these are mechanical `<version>` edits:
-  - `explicit_bump` — declared dependencies
-  - `bom_bump` — user-controllable BOMs
-  - `managed_decl_bump` — direct, non-import `<dependencyManagement>` entries the input POM owns, including platform/master POMs with no normal `<dependencies>` usage (3.2.0+)
-  - `plugin_dep_bump` — direct dependencies under `build/plugins` and `build/pluginManagement`, such as `com.puppycrawl.tools:checkstyle` inside `maven-checkstyle-plugin` (3.2.0+)
-- Validate the action against the current XML location and version before editing. Property edits must remain consistent across all references; stop for stale or ambiguous actions.
-- owned-declaration actions carry edit-location metadata (`editTarget`, `propertyName`, `declaredIn`) telling you whether to edit a literal `<version>` or the backing property; `plugin_dep_bump` also names the owner plugin and build path, so apply the edit inside that plugin block rather than at the top level
-- route `needsAttention[]` (majors, multi-BOM conflicts, explicit overrides) to human or LLM review; each entry carries the Maven Central latest for context
-
-One call returns everything mechanical plus the review queue — no per-coordinate fan-out for whole-POM flows. Reach for `analyze_pom_dependencies` first when the user wants the raw resolution ("what does my POM actually resolve to?") without recommendations.
-
-### Single-coordinate upgrade decisions
-
-For a specific dependency ("should I upgrade X from 2.7 to 3.2?"), prefer `compare_dependency_versions` with:
-
-- `includeSecurityScan: true`
-- `stabilityFilter: STABLE_ONLY`
-
-Then interpret the result conservatively:
-
-- patch and minor updates are the default safe path
-- major updates should be treated as manual review unless the user explicitly wants a breaking upgrade
-
-When `compare_dependency_versions` returns `same_major_stable_fallback`:
-
-- treat the top-level major upgrade as the long-term path
-- treat the fallback as the safest immediate upgrade target
-- surface both, but recommend the fallback first for conservative maintenance workflows
-
-If the user asks whether a dependency is safe:
-
-1. use `compare_dependency_versions` when remediation guidance matters
-2. use `analyze_release_patterns` when maintenance risk matters
-3. combine the two instead of relying only on "latest version" checks
-
-## Documentation Handoff
-
-When the answer needs migration guides, API details, or library usage patterns, add documentation context before giving a strong recommendation.
-
-Use this order:
-
-1. use Maven Tools MCP first for dependency facts
-2. if raw Context7 tools are available in the current tool list, use them directly
-3. otherwise, if standalone Context7 tools are available, use them
-4. otherwise, use `WebSearch` and `WebFetch` for official docs, release notes, and migration guides
-5. if no documentation path is available, say dependency facts are available but deeper doc lookup is not
-
-Use this especially for:
-
-- major upgrades
-- migration planning
-- recommendation-style comparisons between candidate libraries
-
-## Less Helpful / Out of Scope
-
-- private artifact repositories that are not mirrored through Maven Central
-- non-JVM ecosystems that do not use Maven coordinates
-- trivial one-off lookups where the exact dependency and decision are already obvious
-- recommendation questions driven mostly by ecosystem adoption or benchmarks unless you also add docs and broader research
-
-## Setup Assumption
-
-Assume the user already has Maven Tools MCP configured.
-
-- `arvindand/maven-tools-mcp:latest` is the default when raw Context7 tools should be exposed through the same server
-- `arvindand/maven-tools-mcp:latest-noc7` is the clean option when documentation is handled separately
-
-Only discuss installation when the tools are unavailable.
-
-## Recovery
-
-| Issue | Action |
-|-------|--------|
-| MCP tools unavailable | Tell the user Maven Tools MCP is not configured and point them to <https://github.com/arvindand/maven-tools-mcp>. Mention `:latest` when they want raw Context7 in the same server, or `:latest-noc7` when docs are handled separately. |
-| Dependency not found | Verify `groupId:artifactId` format and check whether the artifact is on Maven Central. |
-| Raw Context7 tools unavailable | Use standalone Context7 tools if available; otherwise fall back to `WebSearch` and `WebFetch`. |
-| No documentation path is available | Say dependency facts are available but deeper migration or API docs are not available in the current environment. |
-| Security scan is incomplete or slow | Use available version/maintenance facts, mark security status as incomplete or unknown, and do not describe a candidate as vulnerability-free. |
-| Version type is unclear | Treat it as unstable and prefer a known stable release. |
-
----
-
-> **License:** MIT
-> **Requires:** [Maven Tools MCP server](https://github.com/arvindand/maven-tools-mcp)
-> **Pairs with:** [context7 skill](../context7/) or standalone Context7 tools for documentation-heavy follow-up
+For migration details, use the server's Context7 tools when available, then a standalone Context7 client or official release notes and migration guides. If those are unavailable, separate verified dependency facts from migration advice you couldn't check. Keep private project details out of those requests. If the [Maven Tools MCP server](https://github.com/arvindand/maven-tools-mcp) is unavailable, finish the local review and mention setup only if live checks would help.

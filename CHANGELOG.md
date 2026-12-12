@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.0 - 2026-12-12
+
+The Maven skill now checks transitive findings against the versions your build selected. It can compare two local dependency trees without an MCP server and flags missing evidence when a scan is incomplete. For private projects, it keeps coordinates local until the server’s outbound policy is confirmed.
+
 ## 1.7.0 - 2026-10-31
 
 - Add a small release-review skill covering current-head CI, dependency overrides, release value and published-artifact verification within the user-authorized scope.
