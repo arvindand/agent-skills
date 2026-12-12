@@ -1,14 +1,9 @@
 ---
 name: skill-crafting
 description: "Create, fix, and validate skills for AI agents. Use when user says 'create a skill', 'build a skill', 'fix my skill', 'skill not working', 'analyze my skill', 'validate skill', 'audit my skills', 'check character budget', 'create a skill from this session', 'turn this into a skill', 'make this reusable', 'can this become a skill', 'should this be a skill', or asks for reusable patterns in the session. Use even if the user does not explicitly say 'skill' but is sketching a reusable workflow."
-allowed-tools: Read Write Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/*)
+allowed-tools: Read Write
 license: MIT
 compatibility: "Requires Python 3 for the analysis scripts."
-hooks:
-  Stop:
-    - hooks:
-        - type: prompt
-          prompt: "Check if skill-crafting task is complete based on what was asked. If task was evaluating skill-worthiness and answer was 'no' - that's complete. If task was analyzing a skill - were scripts run or at least attempted, and were any blockers explained before manual review? If task was creating a skill - does it have valid structure? Only flag incomplete if the specific task type wasn't finished. Respond {\"ok\": true} if task is done, or {\"ok\": false, \"reason\": \"specific missing step\"} if not."
 ---
 
 # Skill Crafting
@@ -46,8 +41,10 @@ When user asks to analyze a skill:
 
 1. **Run scripts first when available** for mechanical checks:
    ```bash
-   python3 ${CLAUDE_SKILL_DIR}/scripts/analyze-all.py path/to/skill/
+   python3 scripts/analyze-all.py path/to/skill/
    ```
+
+   `scripts/` is relative to this skill's directory (the folder containing this SKILL.md); resolve it to an absolute path if your working directory differs.
 
    If scripts fail because of environment or tooling issues, state the blocker clearly and continue with manual review.
 
@@ -70,17 +67,17 @@ When user asks to analyze a skill:
 
 | Script | Purpose | Usage |
 |--------|---------|-------|
-| `analyze-all.py` | Run all checks | `python3 ${CLAUDE_SKILL_DIR}/scripts/analyze-all.py path/to/skill/` |
-| `analyze-cso.py` | Check CSO compliance | `python3 ${CLAUDE_SKILL_DIR}/scripts/analyze-cso.py path/to/SKILL.md` |
-| `analyze-tokens.py` | Count tokens | `python3 ${CLAUDE_SKILL_DIR}/scripts/analyze-tokens.py path/to/SKILL.md` |
-| `analyze-triggers.py` | Find missing triggers | `python3 ${CLAUDE_SKILL_DIR}/scripts/analyze-triggers.py path/to/SKILL.md` |
-| `analyze-compatibility.py` | Report standard, extension, and unknown fields | `python3 ${CLAUDE_SKILL_DIR}/scripts/analyze-compatibility.py path/to/skill/` |
-| `check-char-budget.py` | Check description caps | `python3 ${CLAUDE_SKILL_DIR}/scripts/check-char-budget.py path/to/skills/` |
+| `analyze-all.py` | Run all checks | `python3 scripts/analyze-all.py path/to/skill/` |
+| `analyze-cso.py` | Check CSO compliance | `python3 scripts/analyze-cso.py path/to/SKILL.md` |
+| `analyze-tokens.py` | Count tokens | `python3 scripts/analyze-tokens.py path/to/SKILL.md` |
+| `analyze-triggers.py` | Find missing triggers | `python3 scripts/analyze-triggers.py path/to/SKILL.md` |
+| `analyze-compatibility.py` | Report standard, extension, and unknown fields | `python3 scripts/analyze-compatibility.py path/to/skill/` |
+| `check-char-budget.py` | Check description caps | `python3 scripts/check-char-budget.py path/to/skills/` |
 
 **Quick start:**
 ```bash
-python3 ${CLAUDE_SKILL_DIR}/scripts/analyze-all.py ~/.claude/skills/my-skill/
-python3 ${CLAUDE_SKILL_DIR}/scripts/check-char-budget.py ~/.claude/skills/
+python3 scripts/analyze-all.py ~/.claude/skills/my-skill/
+python3 scripts/check-char-budget.py ~/.claude/skills/
 ```
 
 The scripts use a dependency-free YAML subset: plain multiline strings, single-line
@@ -92,6 +89,10 @@ cross-platform support. The budget checker fails if any skill cannot be parsed.
 
 Run the parser and analyzer regression examples from the repository root:
 `python3 -m unittest discover -s tests -v`.
+
+## Completion Check
+
+Before declaring done, check the result against what was asked. Evaluating skill-worthiness with a "no" answer is complete. Analyzing a skill is complete once scripts were run (or attempted, with blockers explained before manual review). Creating a skill is complete once it has valid structure. Flag only the step that is missing for the specific task type.
 
 ## Creating from Current Session
 
@@ -174,9 +175,9 @@ skill-name/
 
 ```yaml
 ---
-name: skill-name          # optional, lowercase + hyphens, <64 chars; defaults to directory name
-description: "..."        # recommended, trigger clauses only, no workflow summary
-allowed-tools: Read Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/*)  # optional, spec field
+name: skill-name          # required, match the directory name, up to 64 characters
+description: "..."        # required, include clear triggers
+allowed-tools: Read  # optional, spec field
 context: fork             # optional, Claude Code extension (isolated subagent)
 background: false         # optional, only with context: fork — wait for the result
 ---

@@ -46,10 +46,10 @@ The command above installs into Claude Code. For another client, copy each skill
 | Install / behavior | Validation |
 | --- | --- |
 | Skill frontmatter and bundled Python scripts | Automated CI on Python 3.10 and 3.14 |
-| Claude Code plugin, hooks and output styles | Primary development target; use the plugin installation above |
+| Claude Code plugin and output styles | Primary development target; use the plugin installation above |
 | Other Agent Skills clients | Runtime support is unverified; use [manual behavior checks](tests/scenarios.md) before relying on client-specific features |
 
-Script commands using `${CLAUDE_SKILL_DIR}` rely on Claude Code's path expansion.
+The context7 skill's script commands use `${CLAUDE_SKILL_DIR}`, which relies on Claude Code's path expansion. skill-crafting uses paths relative to the skill directory.
 On another client, resolve the script path from the installed skill directory.
 The Python scripts themselves use only the standard library.
 
@@ -96,22 +96,13 @@ See [skill-crafting/REFERENCES.md](skills/skill-crafting/REFERENCES.md) for best
 
 ### Cross-Platform Design
 
-Skills use **progressive enhancement**:
+All bundled skills use standard frontmatter fields. Skill Crafting and UI/UX Design
+include completion checks in their instructions. GitHub Navigator can delegate large
+inspections when the client supports subagents.
 
-- **Spec fields** (`name`, `description`, `license`, `compatibility`, `metadata`, `allowed-tools`) work everywhere
-- **Claude Code extensions** (`context`, `background`, `hooks`) are additive; the spec-only paths — claude.ai skill uploads, the Skills API, `package_skill.py` — reject unknown keys rather than ignoring them, so these skills keep their frontmatter to the six fields plus the extensions Claude Code needs
+Claude Code can use `allowed-tools` to pre-approve matching operations while a skill
+is active. The field does not restrict access to other tools.
 
-### Claude Code Enhancements
-
-When running in Claude Code, these skills leverage additional features:
-
-| Feature | Skills | What It Does |
-|---------|--------|--------------|
-| Context forking | github-navigator | Runs in isolated subagent to avoid polluting main context, with `background: false` so the result lands in the invoking turn |
-| Stop hooks | skill-crafting, ui-ux-design | Verifies task completion before declaring done |
-| Tool pre-approval | All | `allowed-tools` skips permission prompts for the invoking turn. It does not restrict anything — every tool stays callable and your permission settings still apply |
-
-Other platforms get core functionality without these enhancements.
 
 ## Development
 

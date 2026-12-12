@@ -3,11 +3,6 @@ name: ui-ux-design
 description: "Create production-grade frontend interfaces with strong UX and visual craft. Use when building web components, pages, dashboards, forms, landing pages, modals, or any UI. Use when user says 'build a form', 'create a dashboard', 'design a component', 'make a landing page', or asks for UI/UX work. Use even when the user just says 'make this look better' or pastes screenshots/mockups without explicitly naming a design task."
 allowed-tools: Read Write Edit
 license: MIT
-hooks:
-  Stop:
-    - hooks:
-        - type: prompt
-          prompt: "Check if UI/UX task is complete based on what was asked. If task was advice/consultation only - no code checklist applies. If code was written: verify interactive states, semantic HTML, focus states, labels (for forms), and contrast were considered for what was built. Only flag missing items that apply to the specific output. Respond {\"ok\": true} if done, or {\"ok\": false, \"reason\": \"specific missing item\"} if not."
 ---
 
 # UI/UX Design
@@ -114,6 +109,10 @@ Copy and track:
 - [ ] Responsive breakpoints tested
 - [ ] Empty states handled
 ```
+
+## Completion Check
+
+Before declaring the task done, check it against what was asked. If it was advice or consultation only, the code checklist does not apply. If code was written, verify that interactive states, semantic HTML, focus states, form labels, and contrast were considered for what was built. Flag and fix only missing items that apply to the specific output.
 
 ## Recovery
 
