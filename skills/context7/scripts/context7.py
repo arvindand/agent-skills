@@ -19,7 +19,7 @@ import sys
 import json
 import os
 from urllib.request import Request, urlopen
-from urllib.parse import quote
+from urllib.parse import urlencode
 from urllib.error import HTTPError, URLError
 
 BASE_URL = "https://context7.com/api/v2"
@@ -41,11 +41,10 @@ def make_request(url):
         SystemExit: On HTTP or URL errors
     """
     headers = {"X-Context7-Source": "claude-skill"}
-    if API_KEY:
-        headers["Authorization"] = f"Bearer {API_KEY}"
-
     try:
         req = Request(url, headers=headers)
+        if API_KEY:
+            req.add_unredirected_header("Authorization", f"Bearer {API_KEY}")
         with urlopen(req, timeout=REQUEST_TIMEOUT) as response:
             body = response.read(MAX_RESPONSE_BYTES + 1)
             if len(body) > MAX_RESPONSE_BYTES:
@@ -117,8 +116,8 @@ def search_library(query):
         print("Example: context7.py search react", file=sys.stderr)
         sys.exit(1)
 
-    encoded_query = quote(query)
-    url = f"{BASE_URL}/search?query={encoded_query}"
+    params = urlencode({"libraryName": query, "query": query})
+    url = f"{BASE_URL}/libs/search?{params}"
 
     print(f"Searching for: {query}")
     print("---")
@@ -184,11 +183,13 @@ def fetch_docs(library_id, topic="", mode="code"):
         sys.exit(1)
 
     cleaned_id = library_id.lstrip("/")
-    url = f"{BASE_URL}/docs/{mode}/{cleaned_id}?type=txt"
-
-    if topic:
-        encoded_topic = quote(topic)
-        url += f"&topic={encoded_topic}"
+    focus = "code examples" if mode == "code" else "concepts and guides"
+    params = urlencode({
+        "libraryId": f"/{cleaned_id}",
+        "query": f"{topic or cleaned_id} {focus}",
+        "type": "txt",
+    })
+    url = f"{BASE_URL}/context?{params}"
 
     print(f"Fetching docs: /{cleaned_id}")
     if topic:

@@ -131,10 +131,20 @@ class FrontmatterTests(unittest.TestCase):
                 self.assertEqual(data['name'], path.parent.name)
                 self.assertIn('Use when', data['description'])
                 self.assertTrue(body.startswith('# '))
-                if 'hooks' in data:
-                    hook = data['hooks']['Stop'][0]['hooks'][0]
-                    self.assertEqual(hook['type'], 'prompt')
-                    self.assertIn('{"ok": true}', hook['prompt'])
+
+    def test_portable_skills_avoid_claude_only_frontmatter_and_paths(self):
+        for name in ('skill-crafting', 'ui-ux-design', 'github-navigator'):
+            with self.subTest(skill=name):
+                text = (ROOT / 'skills' / name / 'SKILL.md').read_text()
+                data, body = parse_frontmatter(text)
+                for field in ('hooks', 'context', 'background'):
+                    self.assertNotIn(field, data)
+                self.assertTrue(set(data) <= {'name', 'description', 'license', 'compatibility',
+                                              'metadata', 'allowed-tools'})
+                self.assertNotIn('CLAUDE_SKILL_DIR', text)
+        for name in ('skill-crafting', 'ui-ux-design'):
+            body = (ROOT / 'skills' / name / 'SKILL.md').read_text()
+            self.assertIn('## Completion Check', body)
 
 
 class AnalyzerTests(unittest.TestCase):
@@ -186,6 +196,14 @@ class AnalyzerTests(unittest.TestCase):
                     result = self.run_script(filename)
                     self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                     self.assertIn('Description must not be empty', result.stdout)
+
+    def test_compatibility_length_limit(self):
+        for size in (500, 501):
+            self.write_skill('description: Use when checking skills.\ncompatibility: ' + 'x' * size)
+            for filename in ('analyze-structure.py', 'analyze-all.py'):
+                with self.subTest(size=size, filename=filename):
+                    result = self.run_script(filename)
+                    self.assertEqual(result.returncode, int(size > 500), result.stdout + result.stderr)
 
     def test_unparsed_skill_prevents_false_budget_success(self):
         good = self.path / 'good'

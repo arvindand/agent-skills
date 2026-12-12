@@ -7,6 +7,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, urlsplit
+from urllib.request import HTTPRedirectHandler
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'skills/context7/scripts/context7.py'
 spec = importlib.util.spec_from_file_location('context7_wrapper', SCRIPT)
@@ -22,6 +24,29 @@ class RequestTests(unittest.TestCase):
             self.assertEqual(context7.make_request('https://context7.com/example'), 'documentation')
         self.assertEqual(request.call_args.kwargs['timeout'], context7.REQUEST_TIMEOUT)
         response.__enter__.return_value.read.assert_called_once_with(context7.MAX_RESPONSE_BYTES + 1)
+
+    def test_credentials_are_only_sent_on_the_initial_request(self):
+        with patch.object(context7, 'API_KEY', 'sample'), patch.object(context7, 'urlopen') as request:
+            request.return_value.__enter__.return_value.read.return_value = b'ok'
+            context7.make_request('https://context7.com/example')
+        first = request.call_args.args[0]
+        self.assertEqual(first.get_header('Authorization'), 'Bearer sample')
+        redirected = HTTPRedirectHandler().redirect_request(
+            first, None, 302, 'Moved', {}, 'https://other.example/docs')
+        self.assertIsNone(redirected.get_header('Authorization'))
+
+    def test_search_and_context_use_encoded_parameters(self):
+        with patch.object(context7, 'make_request', return_value='{"results":[]}') as call, \
+                contextlib.redirect_stdout(io.StringIO()):
+            context7.search_library('a & b')
+            url = urlsplit(call.call_args.args[0])
+            self.assertEqual(url.path, '/api/v2/libs/search')
+            self.assertEqual(parse_qs(url.query), {'libraryName': ['a & b'], 'query': ['a & b']})
+            context7.fetch_docs('/org/project&x=1', 'a + b', 'info')
+            url = urlsplit(call.call_args.args[0])
+            self.assertEqual(url.path, '/api/v2/context')
+            self.assertEqual(parse_qs(url.query), {
+                'libraryId': ['/org/project&x=1'], 'query': ['a + b concepts and guides'], 'type': ['txt']})
 
     def test_oversized_response_fails_with_actionable_message(self):
         response = MagicMock()

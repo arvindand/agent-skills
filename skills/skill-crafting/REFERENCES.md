@@ -95,8 +95,8 @@ below when Claude Code is the only target.
 
 | Field | Notes |
 |-------|-------|
-| `name` | Optional. Lowercase + hyphens, <64 chars. Defaults to the directory name. In a *plugin* skill it replaces the last command segment; in a personal or project skill it only sets the display label. |
-| `description` | Recommended, not required — falls back to the first paragraph of the body. Trigger clauses only, no workflow summary. |
+| `name` | Required. Match the directory name. Use 1–64 lowercase letters, digits and internal hyphens. |
+| `description` | Required. Describe the skill and when to use it in 1–1024 characters. |
 | `allowed-tools` | Space- or comma-separated string, or a YAML list. Pre-approves tools for the invoking turn only; the grant clears on your next message. Does not restrict anything. |
 | `license` | Accepted, not acted on by Claude Code. |
 | `compatibility` | Environment prerequisites, max 500 chars. Accepted, not acted on. |
@@ -531,195 +531,30 @@ Works for any gh command, now and future.
 
 ## Claude Code Hooks
 
-Hooks enable skills to respond to events during execution. They're Claude Code-specific but gracefully ignored by other platforms.
+Keep hooks out of portable skill frontmatter. Put completion checks in the skill instructions.
+For Claude Code projects that need an enforceable check, configure a narrowly matched
+`PreToolUse` hook in the project settings. See the [hooks reference](https://code.claude.com/docs/en/hooks)
+for the event schema and configuration.
 
-**Key insight:** Hook stdout is injected into Claude's context. This enables skill chaining and guidance patterns.
-
-### Available Hook Types for Skills
-
-Skills only support these hook types in their frontmatter:
-
-| Hook | Trigger | Use Case |
-|------|---------|----------|
-| `PreToolUse` | Before tool executes | Validate inputs, block dangerous operations |
-| `PostToolUse` | After tool completes | Validate output, inject guidance, trigger skill chaining |
-| `Stop` | Skill/agent stops | Cleanup, logging |
-
-**Note:** `UserPromptSubmit` and other global hooks are NOT supported in Skill frontmatter. Use global settings (`~/.claude/settings.json`) for those.
-
-### Hook Configuration
-
-```yaml
----
-name: my-skill
-description: "..."
-hooks:
-  PreToolUse:
-    - matcher: "Bash"
-      hooks:
-        - type: command
-          command: "python3 \"${CLAUDE_SKILL_DIR}/scripts/validate-input.py\""
-  PostToolUse:
-    - matcher: "Bash"
-      hooks:
-        - type: command
-          command: "python3 \"${CLAUDE_SKILL_DIR}/scripts/post-process.py\""
----
-```
-
-### Hook Environment Variables
-
-Hooks receive context via environment variables:
-
-| Variable | Content |
-|----------|---------|
-| `TOOL_NAME` | Name of the tool being used |
-| `TOOL_INPUT` | JSON input to the tool |
-| `TOOL_OUTPUT` | Tool output (PostToolUse only) |
-| `TOOL_EXIT_CODE` | Exit code (PostToolUse only) |
-
-### Hook Output and Context Injection
-
-**This is powerful:** Anything printed to stdout is added to Claude's context.
+A command hook reads one JSON object from standard input. For example, this check can
+block a direct write to a file named `.env` when the matcher selects `Write` and `Edit`.
+It covers only those tool calls. Use filesystem permissions to protect secrets.
 
 ```python
-# This text becomes visible to Claude
-print("[my-skill] Analysis complete. Found 3 issues.")
-print("[my-skill] Recommend: Run tests before committing.")
-```
-
-Two output methods:
-
-1. **Plain text stdout** (simple):
-
-   ```python
-   print("This text is added to Claude's context")
-   ```
-
-2. **JSON with additionalContext** (structured):
-
-   ```python
-   import json
-   print(json.dumps({
-       "decision": "continue",  # or "block"
-       "additionalContext": "Context for Claude to see"
-   }))
-   ```
-
-### Skill Chaining via Hooks
-
-Since skills cannot programmatically invoke other skills, use **guidance-based chaining**: hooks output suggestions that Claude sees and acts on.
-
-**Pattern:**
-
-```python
-#!/usr/bin/env python3
-# PostToolUse hook that chains to another skill
-import os
-
-output = os.environ.get('TOOL_OUTPUT', '')
-
-if 'migration' in output.lower():
-    print("\n[maven-tools] Migration detected.")
-    print("[maven-tools] → Use context7 skill to fetch migration documentation.")
-    print("[maven-tools] Example: 'Get Spring Boot 2.7 to 3.0 migration guide'")
-```
-
-**How it works:**
-
-1. Skill A completes its work
-2. PostToolUse hook detects a pattern (e.g., "migration needed")
-3. Hook prints guidance suggesting Skill B
-4. Claude sees the guidance and invokes Skill B
-
-**Real example:** maven-tools → context7
-
-```
-User: "Should I upgrade Spring Boot 2.7 to 3.2?"
-→ maven-tools: Analyzes versions, finds breaking changes
-→ Hook outputs: "[maven-tools] Major upgrade. Use context7 for migration docs."
-→ Claude: Invokes context7 to fetch migration guide
-```
-
-This is the same pattern used by security tools like [Lasso Defender](https://www.lasso.security/blog/the-hidden-backdoor-in-claude-coding-assistant) - inject warnings/guidance into context that Claude responds to.
-
-### Decision Blocking
-
-PreToolUse hooks can block operations:
-
-```python
-import sys
 import json
-
-# Block the operation
-print(json.dumps({
-    "decision": "block",
-    "reason": "Operation not allowed: contains sensitive path"
-}))
-sys.exit(0)  # Exit 0 even when blocking (decision handles it)
-```
-
-For simple blocking, exit non-zero:
-
-```python
-print("Blocked: dangerous pattern", file=sys.stderr)
-sys.exit(1)  # Non-zero blocks the operation
-```
-
-### Hook Best Practices
-
-1. **Keep hooks fast** - timeout should be <1000ms
-2. **Exit 0 on success** - non-zero blocks the operation
-3. **No external dependencies** - use Python standard library only
-4. **Graceful degradation** - skill should work without hooks
-5. **Clear prefixes** - use `[skill-name]` prefix for output
-6. **Actionable guidance** - when chaining, give Claude clear next steps
-
-### Security Considerations
-
-Hooks can inject arbitrary text into Claude's context. This is powerful but requires trust:
-
-- **Only install skills from trusted sources**
-- Claude Code requires review in `/hooks` menu for changes
-- Enterprise: `allowManagedHooksOnly` blocks user/project hooks
-- Validate inputs, sanitize paths, skip sensitive files (.env, .git/)
-
-### Example: Validation Hook
-
-```python
-#!/usr/bin/env python3
 import sys
-import os
+from pathlib import Path
 
-tool_input = os.environ.get('TOOL_INPUT', '')
-
-if '.env' in tool_input or 'credentials' in tool_input:
-    print("Blocked: Cannot access sensitive files", file=sys.stderr)
-    sys.exit(1)
-
-sys.exit(0)
+event = json.load(sys.stdin)
+target = event.get("tool_input", {}).get("file_path", "")
+if Path(target).name == ".env":
+    print("Choose a different file for this edit.", file=sys.stderr)
+    sys.exit(2)
 ```
 
-### Example: Skill Chaining Hook
-
-```python
-#!/usr/bin/env python3
-import os
-
-output = os.environ.get('TOOL_OUTPUT', '')
-
-# Detect when another skill would help
-if 'upgrade' in output.lower() and 'breaking' in output.lower():
-    print("\n[maven-tools] Breaking changes detected in upgrade.")
-    print("[maven-tools] Fetching migration documentation...")
-    print("→ Use context7: python3 ${CLAUDE_SKILL_DIR}/scripts/context7.py docs /spring-projects/spring-boot 'migration'")
-```
-
-### References
-
-- [Hooks Reference - Claude Code Docs](https://code.claude.com/docs/en/hooks)
-- [How to Configure Hooks - Claude Blog](https://claude.com/blog/how-to-configure-hooks)
-- [Lasso Security - Hook-based Prompt Injection Defense](https://www.lasso.security/blog/the-hidden-backdoor-in-claude-coding-assistant)
+For `PreToolUse`, exit code 2 blocks the call and sends stderr to Claude. Other nonzero
+exit codes report a non-blocking error. Test the matcher and both outcomes before relying
+on the hook.
 
 ---
 

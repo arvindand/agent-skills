@@ -84,6 +84,10 @@ def validate_frontmatter(content: str) -> dict:
         elif len(desc) > 500:
             result['warnings'].append(f"Description is {len(desc)} chars (recommend <500)")
 
+    compatibility = data.get('compatibility', '')
+    if not isinstance(compatibility, str) or len(compatibility) > 500:
+        result['issues'].append("Compatibility must be text of at most 500 characters")
+
     # Check optional fields
     known_fields = {
         'name', 'description', 'license', 'compatibility', 'metadata',

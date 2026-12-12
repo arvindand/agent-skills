@@ -2,8 +2,6 @@
 name: github-navigator
 description: "GitHub operations via gh CLI. CRITICAL: Use instead of WebFetch for any `github.com` URL or GitHub repo path like `owner/repo`. Use when the user asks to inspect repositories, files, issues, pull requests, releases, Actions runs, or repository structure. Use when the user says 'show README', 'list issues', 'check PR', 'clone repo', or 'analyze this repo'. Use even when the user just pastes a github.com URL without an explicit verb."
 allowed-tools: Bash(gh:*) Bash(git clone:*) Read Glob Grep Agent
-context: fork
-background: false
 license: MIT
 compatibility: "Requires the gh CLI, git, and network access."
 ---
@@ -22,6 +20,8 @@ Activate when:
 - the user names a repo path like `facebook/react` or `owner/repo`
 - the user asks about repository files, issues, PRs, releases, workflows, or metadata
 - the user wants to understand the architecture or structure of a GitHub-hosted codebase
+
+If the client supports subagents, run noisy GitHub inspection in one and return only the result, to keep the main context clean. Otherwise run it inline.
 
 ## Core Rules
 
